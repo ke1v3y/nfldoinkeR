@@ -19,7 +19,7 @@ knitr::opts_chunk$set(
 library(nfldoinkeR)
 ```
 
-This dictionary was written against `format_revision` 5 of the data release.
+This dictionary was written against `format_revision` 7 of the data release.
 Column types are exactly those written by the data pipeline; the package does
 not re-coerce them. The released columns are the export's header as served, and
 the last section of this vignette compares the tables below with the live
@@ -30,7 +30,7 @@ info <- doink_release_info()
 info$format_revision
 ```
 
-If that number is not 5, the tables below may be out of date.
+If that number is not 7, the tables below may be out of date.
 
 ## Scope of the released data
 
@@ -64,6 +64,7 @@ One row per doink.
 | `kicking_franchise` | character | Franchise of the kicking team, as released. |
 | `stakes` | character | Stakes label for the kick: `"high-impact"`, `"losing"` or `"winning"`. |
 | `is_official` | logical | Always `TRUE` in released data. |
+| `contact_seq` | character | Where the kick struck the goalpost, as zone codes in contact order: two characters per contact, one to four contacts. `"19"` is one contact (the top of the left post); `"1110"` is the lower left post and then the left third of the crossbar. `NA` when the doink has not been reviewed yet. `"00"` is a contact whose zone could not be judged and can stand in any position. The codes are listed under `ContactZone` in the Off the Upright API's OpenAPI document. A `"99"` (center of the crossbar) recorded before format revision 6 may be anywhere on the crossbar. |
 
 ## kickers
 
@@ -126,7 +127,7 @@ documented <- list(
     play_type = "character", distance = "integer", quarter = "character",
     game_time = "character", outcome = "character", stadium = "character",
     gsis_id = "character", kicking_franchise = "character",
-    stakes = "character", is_official = "logical"
+    stakes = "character", is_official = "logical", contact_seq = "character"
   ),
   kickers = c(
     kicker_id = "integer", first_name = "character", last_name = "character",

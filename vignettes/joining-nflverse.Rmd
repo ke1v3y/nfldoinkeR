@@ -21,6 +21,14 @@ library(nfldoinkeR)
 library(dplyr)
 ```
 
+```{r can-run, include = FALSE, eval = TRUE}
+# The attempts section needs the summary_level argument of
+# nflreadr::load_player_stats(), added in nflreadr 1.5.0.
+attempts_eval <- identical(Sys.getenv("NOT_CRAN"), "true") &&
+  requireNamespace("dplyr", quietly = TRUE) &&
+  utils::packageVersion("nflreadr") >= "1.5.0"
+```
+
 The doinks table carries `nflverse_game_id`, and the kickers table carries
 `gsis_id`. Those are the keys for joining to nflverse's schedule and player
 tables. The nflverse tables come from nflreadr, which this package already
@@ -120,3 +128,132 @@ kickers |>
 ```
 
 The data dictionary vignette lists the allowed values of `gsis_status_note`.
+
+## Attempts per doink
+
+A doink rate needs a denominator that the release does not carry: the number
+of kicks a kicker attempted. Attempts are general NFL statistics, so the data
+release leaves them out. nflverse has them. This section computes field-goal
+and extra-point attempts per doink for each kicker by joining the release's
+doinks to nflverse's kicking stats on `gsis_id`.
+
+It needs nflreadr 1.5.0 or later. Before 1.5.0, kicking stats were loaded with
+`load_player_stats(stat_type = "kicking")`, which is now deprecated; the
+`summary_level` argument used below does not exist in older versions.
+
+### Choose one window
+
+The window is a set of seasons, and it must be the same on both sides: the
+doinks and the attempts have to cover the same seasons, or the ratio compares
+different careers. Set it once and use it for both loads.
+
+```{r window, eval = attempts_eval}
+window <- 2010:2025
+```
+
+nflverse player stats start with the 1999 season; `load_player_stats()`
+refuses an earlier season. The doinks go back to 1974, but a window that
+starts before 1999 can only be loaded on the doinks side. A kicker whose
+career began before 1999 is therefore only partly counted on the attempts
+side, however the window is set: his doinks include the early years, his
+attempts do not, and his attempts per doink come out too low.
+
+### Doinks per kicker and kick type
+
+The doinks table has its own `gsis_id` column. This example drops it and takes
+the id from the kickers table, so that `kicker_id` is the only key it relies
+on. A kicker with no `gsis_id` cannot be matched to nflverse and is left out.
+
+```{r doinks, eval = attempts_eval}
+kickers <- load_doink_kickers()
+
+doink_counts <- load_doinks(window) |>
+  select(kicker_id, play_type) |>
+  left_join(select(kickers, kicker_id, gsis_id), by = "kicker_id") |>
+  filter(!is.na(gsis_id)) |>
+  count(gsis_id, play_type, name = "doinks")
+
+doink_counts |>
+  count(play_type, name = "kickers")
+```
+
+The released doinks are regular-season and postseason games only, so no
+filter is needed for preseason.
+
+### Attempts from nflverse
+
+`summary_level = "reg+post"` returns one row per player and season with
+regular-season and postseason stats combined, so the attempts for a window are
+a sum over those rows. The nflverse id column is `player_id`; it holds the same
+GSIS ids as `gsis_id`. The kicking columns are `fg_att` (field goals) and
+`pat_att` (extra points).
+
+```{r attempts, eval = attempts_eval}
+stats <- nflreadr::load_player_stats(window, summary_level = "reg+post")
+
+attempts <- bind_rows(
+  stats |>
+    group_by(gsis_id = player_id) |>
+    summarise(attempts = sum(fg_att, na.rm = TRUE), .groups = "drop") |>
+    mutate(play_type = "FG"),
+  stats |>
+    group_by(gsis_id = player_id) |>
+    summarise(attempts = sum(pat_att, na.rm = TRUE), .groups = "drop") |>
+    mutate(play_type = "XP")
+) |>
+  filter(attempts > 0)
+```
+
+### Join and divide
+
+The join starts from the attempts so that a kicker with attempts and no doinks
+is kept, with a doink count of 0. His rate is `NA`, not infinite.
+
+```{r rates, eval = attempts_eval}
+rates <- attempts |>
+  left_join(doink_counts, by = c("gsis_id", "play_type")) |>
+  mutate(
+    doinks = coalesce(doinks, 0L),
+    attempts_per_doink = if_else(doinks > 0, attempts / doinks, NA_real_)
+  ) |>
+  left_join(
+    select(kickers, gsis_id, first_name, last_name),
+    by = "gsis_id"
+  )
+
+rates |>
+  filter(play_type == "FG", attempts >= 100) |>
+  arrange(attempts_per_doink) |>
+  select(first_name, last_name, attempts, doinks, attempts_per_doink) |>
+  head(10)
+```
+
+A player with attempts who is not in the release's kickers table has `NA`
+name columns; his `gsis_id` is still there. The count below shows how many
+kickers have a doink in the window and how many do not.
+
+```{r zero-doinks, eval = attempts_eval}
+rates |>
+  group_by(play_type) |>
+  summarise(
+    kickers = n(),
+    with_doinks = sum(doinks > 0),
+    rate_is_na = sum(is.na(attempts_per_doink))
+  )
+```
+
+### Off the Upright's own figures
+
+Off the Upright shows the same statistic on its kicker pages, and the API's
+kickers endpoint returns it in the field `attempts`: `through` (the last
+season counted) and, for `fg` and `xp`, `attempts`, `doinks` and
+`attempts_per_doink`. Those figures are not the output of this example, for
+three reasons:
+
+* They follow the site's coverage rules. A kicker whose career reaches a
+  season before full coverage gets `null`, not a partial figure.
+* They cover the career through one season, `through`. The window above is
+  your own, so a custom window will not match them. To compare, set `window`
+  to the kicker's career through `through`.
+* The attempt totals are entered by hand on the site; nflverse's come from its
+  own pipeline. Compare them rather than assume they agree.

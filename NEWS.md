@@ -1,3 +1,12 @@
+# nfldoinkeR (development version)
+
+* `vignette("joining-nflverse")` gains a worked example that computes field-goal
+  and extra-point attempts per doink by joining the release's doinks to
+  nflverse kicking stats on `gsis_id`. The example needs nflreadr 1.5.0 or later.
+  No data, columns or functions are added.
+* `vignette("data-dictionary")` now documents the `contact_seq` column of the
+  doinks table and is written against `format_revision` 7.
+
 # nfldoinkeR 0.1.0
 
 * First release.
